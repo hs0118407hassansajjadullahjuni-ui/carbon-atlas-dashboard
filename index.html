@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carbon Atlas — Global CO₂ Emissions Explorer</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#173536;background:#f3f7f5}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1400px;margin:auto;padding:28px}.head{background:#123e42;color:white;padding:26px;border-radius:16px}.head h1{margin:0 0 8px}.head p{margin:0;color:#d3e8e1}.filters,.kpis,.charts{display:grid;gap:14px;margin:18px 0}.filters{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));background:white;padding:18px;border-radius:14px}.filters label{font-size:12px;font-weight:bold}.filters input,.filters select{display:block;width:100%;margin-top:7px;padding:9px;border:1px solid #ccd9d5;border-radius:8px}.kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}.kpi,.panel{background:white;border:1px solid #e0eae5;border-radius:13px;padding:16px}.kpi small{color:#67817b}.kpi strong{display:block;font-size:23px;margin-top:8px}.charts{grid-template-columns:repeat(2,minmax(0,1fr))}.panel.wide{grid-column:1/-1}.panel h3{margin:0;font-size:15px}.chart{height:290px}.status{margin:12px 0;color:#47645e;font-size:13px}@media(max-width:700px){.wrap{padding:12px}.charts{grid-template-columns:1fr}.panel.wide{grid-column:auto}}
+</style>
+</head><body><main class="wrap">
+<header class="head"><h1>Carbon Atlas</h1><p>Explore global CO₂ emissions, country comparisons and long-term trends.</p></header>
+<section class="filters">
+<label>Year up to <span id="yearLabel">2025</span><input id="year" type="range" min="1750" max="2025" value="2025"></label>
+<label>Region<select id="region"><option value="all">All regions</option></select></label>
+<label>Search country<input id="search" type="search" placeholder="Type a country"></label>
+<label>Metric<select id="metric"><option value="co2">CO₂ emissions</option><option value="co2_per_capita">CO₂ per capita</option><option value="population">Population</option></select></label>
+<button id="reset">Reset filters</button>
+</section><div id="status" class="status">Loading public Our World in Data CSV…</div>
+<section class="kpis">
+<div class="kpi"><small>Country-year records</small><strong id="records">—</strong></div>
+<div class="kpi"><small>Selected emissions total</small><strong id="total">—</strong></div>
+<div class="kpi"><small>Latest year shown</small><strong id="latest">—</strong></div>
+<div class="kpi"><small>Top emitting country</small><strong id="top">—</strong></div>
+</section>
+<section class="charts">
+<div class="panel"><h3>1. Emissions by region</h3><div id="pie" class="chart"></div></div>
+<div class="panel"><h3>2. Per-capita distribution</h3><div id="hist" class="chart"></div></div>
+<div class="panel wide"><h3>3. Global emissions over time</h3><div id="line" class="chart"></div></div>
+<div class="panel"><h3>4. Top countries</h3><div id="bar" class="chart"></div></div>
+<div class="panel"><h3>5. GDP vs CO₂</h3><div id="scatter" class="chart"></div></div>
+<div class="panel"><h3>6. Per-capita country spread</h3><div id="box" class="chart"></div></div>
+<div class="panel"><h3>7. Indicator correlations</h3><div id="heat" class="chart"></div></div>
+<div class="panel wide"><h3>8. Cumulative emissions</h3><div id="area" class="chart"></div></div>
+<div class="panel"><h3>9. Country record counts</h3><div id="count" class="chart"></div></div>
+<div class="panel"><h3>10. Per-capita violin plot</h3><div id="violin" class="chart"></div></div>
+</section>
+<p class="status">Data source: Our World in Data CO₂ and greenhouse gas emissions dataset. Correlation does not imply causation. Values and coverage depend on source reporting.</p>
+</main><script>
+const URL='https://catalog.ourworldindata.org/emissions/owid_co2/owid_co2.csv';let rows=[];
+const $=id=>document.getElementById(id), num=(r,k)=>{const v=Number(r[k]);return r[k]!==''&&Number.isFinite(v)?v:null}, fmt=n=>Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format(n||0);
+const base={paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#536c67'},margin:{l:50,r:15,t:10,b:45}};
+function chart(id,data,layout={}){Plotly.react(id,data,{...base,...layout},{responsive:true,displaylogo:false})}
+function draw(){
+ const yr=+$('year').value,reg=$('region').value,q=$('search').value.toLowerCase(),metric=$('metric').value;
+ $('yearLabel').textContent=yr;
+ const d=rows.filter(r=>+r.year<=yr&&(reg==='all'||r.continent===reg)&&String(r.country||r.entity||'').toLowerCase().includes(q));
+ const co=d.filter(r=>num(r,'co2')!==null),pc=d.filter(r=>num(r,'co2_per_capita')!==null);
+ const sums={};co.forEach(r=>{let k=r.country||r.entity;if(r.iso_code&&r.iso_code.length===3)sums[k]=(sums[k]||0)+num(r,'co2')});
+ const tops=Object.entries(sums).sort((a,b)=>b[1]-a[1]);$('records').textContent=fmt(d.length);$('total').textContent=fmt(co.reduce((s,r)=>s+num(r,'co2'),0))+' Mt';$('latest').textContent=Math.max(0,...d.map(r=>+r.year||0));$('top').textContent=tops[0]?.[0]||'—';
+ const region={};co.forEach(r=>{let k=r.continent||'Other';region[k]=(region[k]||0)+num(r,'co2')});
+ chart('pie',[{type:'pie',labels:Object.keys(region),values:Object.values(region),hole:.5}]);
+ chart('hist',[{type:'histogram',x:pc.map(r=>num(r,'co2_per_capita')),nbinsx:35}],{xaxis:{title:'Tonnes per person'},yaxis:{title:'Records'}});
+ const years={};co.forEach(r=>years[r.year]=(years[r.year]||0)+num(r,'co2'));const ys=Object.keys(years).map(Number).sort((a,b)=>a-b),vals=ys.map(y=>years[y]);
+ chart('line',[{type:'scatter',mode:'lines',x:ys,y:vals,fill:'tozeroy'}],{xaxis:{title:'Year'},yaxis:{title:'Million tonnes'}});
+ const top=tops.slice(0,12).reverse();chart('bar',[{type:'bar',orientation:'h',x:top.map(x=>x[1]),y:top.map(x=>x[0])}],{margin:{l:105,r:10,t:10,b:35}});
+ const scat=d.filter(r=>num(r,'gdp')>0&&num(r,'co2')!==null&&r.iso_code?.length===3).slice(-2000);
+ chart('scatter',[{type:'scatter',mode:'markers',x:scat.map(r=>num(r,'gdp')),y:scat.map(r=>num(r,'co2')),text:scat.map(r=>r.country),marker:{opacity:.5,size:6}}],{xaxis:{title:'GDP',type:'log'},yaxis:{title:'CO₂'}});
+ const countries=[...new Set(pc.filter(r=>r.iso_code?.length===3).map(r=>r.country||r.entity))].slice(0,8);
+ chart('box',countries.map(c=>({type:'box',name:c,y:pc.filter(r=>(r.country||r.entity)===c).map(r=>num(r,'co2_per_capita'))})),{yaxis:{title:'Tonnes per person'}});
+ const feats=['co2','co2_per_capita','population','gdp','coal_co2','oil_co2','gas_co2'],sample=d.slice(-3000);
+ const corr=(a,b)=>{const p=sample.map(r=>[num(r,a),num(r,b)]).filter(x=>x.every(v=>v!==null));if(p.length<3)return 0;const ma=p.reduce((s,x)=>s+x[0],0)/p.length,mb=p.reduce((s,x)=>s+x[1],0)/p.length;const n=p.reduce((s,x)=>s+(x[0]-ma)*(x[1]-mb),0),da=p.reduce((s,x)=>s+(x[0]-ma)**2,0),db=p.reduce((s,x)=>s+(x[1]-mb)**2,0);return da&&db?n/Math.sqrt(da*db):0};
+ chart('heat',[{type:'heatmap',z:feats.map(a=>feats.map(b=>corr(a,b))),x:feats,y:feats,zmin:-1,zmax:1,colorscale:'RdBu',reversescale:true}],{margin:{l:115,b:65}});
+ let cum=0;chart('area',[{type:'scatter',mode:'lines',x:ys,y:vals.map(v=>cum+=v),fill:'tozeroy'}],{xaxis:{title:'Year'},yaxis:{title:'Cumulative million tonnes'}});
+ const counts={};d.forEach(r=>{let k=r.country||r.entity;if(r.iso_code?.length===3)counts[k]=(counts[k]||0)+1});const ct=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,15).reverse();chart('count',[{type:'bar',orientation:'h',x:ct.map(x=>x[1]),y:ct.map(x=>x[0])}],{margin:{l:105}});
+ chart('violin',countries.slice(0,6).map(c=>({type:'violin',name:c,y:pc.filter(r=>(r.country||r.entity)===c).map(r=>num(r,'co2_per_capita')),box:{visible:true},meanline:{visible:true}})),{yaxis:{title:'Tonnes per person'}});
+}
+['year','region','search','metric'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',draw));
+$('reset').onclick=()=>{$('year').value=$('year').max;$('region').value='all';$('search').value='';$('metric').value='co2';draw()};
+Papa.parse(URL,{download:true,header:true,dynamicTyping:true,skipEmptyLines:true,complete:r=>{rows=r.data.filter(x=>x.year&&(x.country||x.entity));const max=Math.max(...rows.map(x=>+x.year||0));$('year').max=max;$('year').value=max;[...new Set(rows.map(x=>x.continent).filter(Boolean))].sort().forEach(x=>$('region').add(new Option(x,x)));$('status').textContent=fmt(rows.length)+' source records loaded';draw()},error:()=>{$('status').textContent='Dataset could not be loaded. Check your internet connection or run python download_data.py.'}});
+</script></body></html>
